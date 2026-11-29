@@ -1,0 +1,51 @@
+# Builds PHP (ZTS, embed) from php.net's tarball and runs the reproducer: PHP as released must crash, PHP with
+# fix.patch, or the reproducer with --workaround, must not.
+name: repro
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: 8.5.13
+            sha256: 607602acaf0c3061818e9916ec44a058e8b3d43959a83862b9cd3ec7bf5b785f
+          - php: 8.4.28
+            sha256: 0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: PHP ${{ matrix.php }} as released
+        run: |
+          docker build -q --build-arg PHP_VERSION=${{ matrix.php }} --build-arg PHP_SHA256=${{ matrix.sha256 }} \
+            -t repro .
+          # expected to crash: run.sh exits 1 when any run crashed (3: OPcache stored nothing, no test)
+          set +e
+          docker run --rm repro 200 8 > released.txt 2>&1
+          code=$?
+          set -e
+          grep -v '^Segmentation' released.txt
+          if [ "$code" -ne 1 ]; then
+            echo "::error::PHP ${{ matrix.php }} as released: expected crashes (run.sh exit 1), got exit $code"; exit 1
+          fi
+
+      - name: The reproducer with --workaround (the table built before the threads start)
+        run: docker run --rm repro 200 8 --workaround
+
+      - name: PHP ${{ matrix.php }} with fix.patch
+        run: |
+          docker build -q --build-arg PHP_VERSION=${{ matrix.php }} --build-arg PHP_SHA256=${{ matrix.sha256 }} \
+            --build-arg FIX=1 -t repro:fix .
+          docker run --rm repro:fix 200 8
+          docker run --rm repro:fix 200 2

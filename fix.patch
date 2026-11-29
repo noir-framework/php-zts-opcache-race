@@ -1,0 +1,43 @@
+--- a/Zend/zend_vm_execute.skl
++++ b/Zend/zend_vm_execute.skl
+@@ -84,10 +84,17 @@
+ 
+ {%EXTERNAL_EXECUTOR%}
+ 
++static void init_opcode_serialiser(void);
++
+ void {%INITIALIZER_NAME%}(void)
+ {
+ 	{%EXTERNAL_LABELS%}
+ 	VM_TRACE_START();
++#ifdef ZTS
++	/* here, on the one thread that starts PHP: built on first use, it raced between request threads, and one could
++	 * find the table published but not filled yet (zend_serialize_opcode_handler, zend_get_opcode_handler_func) */
++	init_opcode_serialiser();
++#endif
+ }
+ 
+ static HashTable *zend_handlers_table = NULL;
+--- a/Zend/zend_vm_execute.h
++++ b/Zend/zend_vm_execute.h
+@@ -122067,6 +122067,8 @@
+ }
+ 
+ 
++static void init_opcode_serialiser(void);
++
+ void zend_vm_init(void)
+ {
+ 	static zend_vm_opcode_handler_func_t const funcs[] = {
+@@ -129339,6 +129341,11 @@
+ 	zend_spec_handlers = specs;
+ #endif
+ 	VM_TRACE_START();
++#ifdef ZTS
++	/* here, on the one thread that starts PHP: built on first use, it raced between request threads, and one could
++	 * find the table published but not filled yet (zend_serialize_opcode_handler, zend_get_opcode_handler_func) */
++	init_opcode_serialiser();
++#endif
+ }
+ 
+ static HashTable *zend_handlers_table = NULL;
